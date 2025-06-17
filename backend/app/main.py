@@ -1,30 +1,22 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.config import settings
-from app.api.api_v1.api import api_router
+from .routers import investment_types, portfolio
 
-app = FastAPI(
-    title="Fixed Income Investment Comparison API",
-    description="API for comparing fixed income investments in Brazil",
-    version="1.0.0",
-)
+app = FastAPI(title="Fixed Income API")
 
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=["*"],  # In production, replace with specific origins
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Include API router
-app.include_router(api_router, prefix="/api/v1")
+# Include routers
+app.include_router(investment_types.router, prefix="/api", tags=["investment-types"])
+app.include_router(portfolio.router, prefix="/api", tags=["portfolio"])
 
 @app.get("/")
 async def root():
-    return {
-        "message": "Welcome to Fixed Income Investment Comparison API",
-        "docs_url": "/docs",
-        "redoc_url": "/redoc"
-    } 
+    return {"message": "Welcome to the Fixed Income API"} 
