@@ -7,7 +7,10 @@ app = FastAPI(title="Fixed Income API")
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, replace with specific origins
+    allow_origins=[
+        "http://localhost:5173",  # Development
+        "https://fixed-income-comparison.netlify.app",  # Production
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
