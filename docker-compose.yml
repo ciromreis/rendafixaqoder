@@ -1,0 +1,107 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: fixedincome
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fixedincome123}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./schema_enhanced.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Backend API
+  api:
+    build: 
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      - SQLALCHEMY_DATABASE_URI=postgresql://postgres:${POSTGRES_PASSWORD:-fixedincome123}@postgres:5432/fixedincome
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-fixedincome123}@postgres:5432/fixedincome
+      - REDIS_URL=redis://redis:6379
+      - SECRET_KEY=${SECRET_KEY:-your-secret-key-here}
+      - DEBUG=false
+      - BACEN_API_URL=https://api.bcb.gov.br/dados/serie/bcdata.sgs.{series_id}/dados
+      - IBGE_API_URL=https://servicodados.ibge.gov.br/api/v3/agregados
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend (Development)
+  frontend:
+    build: 
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
+
+  # ETL Worker (for periodic data updates)
+  etl-worker:
+    build: 
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      - SQLALCHEMY_DATABASE_URI=postgresql://postgres:${POSTGRES_PASSWORD:-fixedincome123}@postgres:5432/fixedincome
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-fixedincome123}@postgres:5432/fixedincome
+      - REDIS_URL=redis://redis:6379
+      - BACEN_API_URL=https://api.bcb.gov.br/dados/serie/bcdata.sgs.{series_id}/dados
+      - IBGE_API_URL=https://servicodados.ibge.gov.br/api/v3/agregados
+    command: python -m app.services.etl_framework
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: fixedincome-network
